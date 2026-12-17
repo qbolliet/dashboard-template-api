@@ -1,0 +1,11 @@
+# Fichier de valeurs d'un deuxième projet : clés de secret renommées
+catalogs:
+  forecast:
+    type: postgres
+    dataPath: s3://bucket/forecast/
+    postgres:
+      host: pg-rw
+      database: forecast
+      existingSecret: forecast-reader
+      userKey: PGUSER
+      passwordKey: PGPASSWORD

@@ -37,11 +37,13 @@ cp .env.example .env
 Open `.env` and set at minimum the paths to your DuckLake catalogs and your Redis connection:
 
 ```dotenv
-# Paths to your DuckLake catalog files
+# Your DuckLake catalogs: <NAME>_CATALOG_TYPE declares each of them
+DEFAULT_CATALOG_TYPE=file
 DEFAULT_CATALOG_PATH=../my-db/outputs/default.ducklake
 DEFAULT_DATA_PATH=../my-db/outputs/default_data/
 
 # Optional additional catalogs
+MACROECONOMICS_CATALOG_TYPE=file
 MACROECONOMICS_CATALOG_PATH=../my-db/outputs/macroeconomics.ducklake
 MACROECONOMICS_DATA_PATH=../my-db/outputs/macroeconomics_data/
 

@@ -1,0 +1,9 @@
+# Fichier de valeurs d'un premier projet : clés username / password par défaut
+catalogs:
+  trade_analysis:
+    type: postgres
+    dataPath: s3://bucket/trade_analysis/
+    postgres:
+      host: pg-rw
+      database: trade_analysis
+      existingSecret: trade-reader

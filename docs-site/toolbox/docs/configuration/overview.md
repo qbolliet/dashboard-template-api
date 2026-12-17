@@ -26,11 +26,14 @@ The most commonly used variables:
 PORT=4000
 NODE_ENV=production
 
-# Catalogs
+# Catalogs: <NAME>_CATALOG_TYPE declares each of them
+DEFAULT_CATALOG_TYPE=file
 DEFAULT_CATALOG_PATH=./data/default.ducklake
 DEFAULT_DATA_PATH=./data/default_data/
+MACROECONOMICS_CATALOG_TYPE=file
 MACROECONOMICS_CATALOG_PATH=./data/macroeconomics.ducklake
 MACROECONOMICS_DATA_PATH=./data/macroeconomics_data/
+PUBLIC_FINANCE_CATALOG_TYPE=file
 PUBLIC_FINANCE_CATALOG_PATH=./data/public_finance.ducklake
 PUBLIC_FINANCE_DATA_PATH=./data/public_finance_data/
 

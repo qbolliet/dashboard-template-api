@@ -14,7 +14,7 @@ Access control is handled at two levels:
 1. **Network level** — deploy behind a reverse proxy (nginx, Caddy, AWS ALB, …) and restrict access to your target audience via firewall rules, IP allowlists, or VPC policies
 2. **Application level** — the built-in rate limiter blocks abusive clients before they can overload the database
 
-The API exposes **only queries** (no mutations, no subscriptions). All DuckLake catalogs are opened in read-only mode (`READ_ONLY: true` in `config/database.yaml`).
+The API exposes **only queries** (no mutations, no subscriptions). All DuckLake catalogs are opened in read-only mode (unless a deployment sets `<NAME>_READ_ONLY=false`).
 
 ## Rate limiting
 
@@ -50,7 +50,7 @@ The API can serve multiple DuckLake catalogs simultaneously. The active catalog 
 `catalog` GraphQL argument (available on all queries); `schema` selects a schema within the catalog. Both are
 plain arguments — the API never reads routing information from request headers.
 
-When `catalog` is omitted, the `DEFAULT_CATALOG` is used (configurable in `config/database.yaml`); when `schema`
+When `catalog` is omitted, the `DEFAULT_CATALOG` is used (set by the environment variable of the same name); when `schema`
 is omitted, the catalog's own default schema is used.
 
 Cross-catalog queries (`compareFacts`, `compareAggregatedFacts`) accept two explicit catalog IDs (and optional per-side schemas) and execute against both in a single request. Each side is first aggregated by its keys (one row per key, whatever the number of fact rows), then the two sides are joined. The fact table stores labels directly, so they join on the columns themselves (cast to `VARCHAR` to absorb a type difference between catalogs): a match is on the label.
