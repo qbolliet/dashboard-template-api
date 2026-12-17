@@ -7,6 +7,7 @@ drain it promises is cut short.
 {{- if ge $shutdownMs (mul $grace 1000) }}
 {{- fail (printf "config.SHUTDOWN_TIMEOUT_MS (%d ms) must be below terminationGracePeriodSeconds (%d s)" $shutdownMs $grace) }}
 {{- end }}
+{{- include "dta.validateCatalogs" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -67,6 +68,9 @@ spec:
                 secretKeyRef:
                   name: {{ include "dta.redisAuthSecretName" . }}
                   key: redis-password
+            {{- end }}
+            {{- with include "dta.catalogSecretEnv" . | trim }}
+            {{- . | nindent 12 }}
             {{- end }}
           livenessProbe:
             {{- toYaml .Values.probes.liveness | nindent 12 }}

@@ -1,0 +1,6 @@
+# Second mode d'identifiants pour un catalogue qui a déjà son secret
+secrets:
+  postgresCatalogs:
+    trade_analysis:
+      user: reader
+      password: password
