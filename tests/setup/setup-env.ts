@@ -12,6 +12,15 @@
 // config/main.yaml) : une valeur « test » ne correspondrait à aucune branche d'environnement
 process.env.NODE_ENV = 'development';
 
+// Catalogues déclarés par leurs seules variables <NOM>_CATALOG_TYPE : une déclaration
+// héritée du shell ajouterait un catalogue inattendu
+for (const key of Object.keys(process.env)) {
+  if (key.endsWith('_CATALOG_TYPE')) delete process.env[key];
+}
+process.env.DEFAULT_CATALOG_TYPE = 'file';
+process.env.MACROECONOMICS_CATALOG_TYPE = 'file';
+process.env.PUBLIC_FINANCE_CATALOG_TYPE = 'file';
+
 // Catalogue default de test — fichiers DuckLake générés par tests/setup/setup-test-data.ts
 process.env.DEFAULT_CATALOG_PATH = 'data/test-default.ducklake';
 process.env.DEFAULT_DATA_PATH = 'data/test-default_data/';
@@ -31,7 +40,7 @@ process.env.MACROECONOMICS_CATALOG_PATH = 'data/test-macroeconomics.ducklake';
 process.env.MACROECONOMICS_DATA_PATH = 'data/test-macroeconomics_data/';
 process.env.PUBLIC_FINANCE_CATALOG_PATH = 'data/test-public-finance.ducklake';
 process.env.PUBLIC_FINANCE_DATA_PATH = 'data/test-public-finance_data/';
-// Aucun ALLOWED_CATALOGS : tous les catalogues de CATALOGS sont autorisés
+// Aucun ALLOWED_CATALOGS : tous les catalogues déclarés sont autorisés
 delete process.env.ALLOWED_CATALOGS;
 process.env.ALLOW_CROSS_CATALOG_QUERIES = 'true';
 

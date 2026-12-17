@@ -302,6 +302,14 @@ export interface CatalogConfig {
   SCHEMAS?: string[];
   /** Postgres connection settings. Required only when TYPE is 'postgres'. */
   POSTGRES?: PostgresCatalogConfig;
+  /** Credentials of this catalog's own S3 files; absent: the global S3 ones apply. */
+  S3?: CatalogS3Config;
+}
+
+/** S3 credentials proper to one catalog. */
+export interface CatalogS3Config {
+  ACCESS_KEY: string;
+  SECRET_KEY: string;
 }
 
 /** S3 configuration for remote Parquet file storage. */
@@ -389,6 +397,13 @@ interface AppConfig {
   };
 }
 
+// Déclaration d'un catalogue : présence d'une variable <NOM>_CATALOG_TYPE
+const CATALOG_TYPE_VARIABLE = /^([A-Z][A-Z0-9_]*)_CATALOG_TYPE$/;
+
+// Clés dont la valeur reste une chaîne : un identifiant tout en chiffres ne doit pas
+// devenir un nombre (zéros de tête et précision perdus)
+const VERBATIM_KEYS = new Set(['ACCESS_KEY', 'SECRET_KEY']);
+
 /** Generic intermediate object used during merging and resolution. */
 type ConfigRecord = Record<string, unknown>;
 
@@ -452,6 +467,10 @@ export class ConfigLoader {
 
     // Conversion automatique des valeurs numériques et booléennes
     merged = this.convertNumericValues(merged);
+
+    // Catalogues déclarés par l'environnement, après la conversion numérique : les
+    // identifiants restent des chaînes
+    merged = this.buildCatalogsFromEnv(merged);
 
     // Listes de schémas (vide = découverte) et catalogues autorisés (défaut = CATALOGS)
     merged = this.normalizeCatalogSchemas(merged);
@@ -619,7 +638,7 @@ export class ConfigLoader {
       } else if (this.isObject(item)) {
         const converted: ConfigRecord = {};
         Object.keys(item).forEach((key) => {
-          converted[key] = convert(item[key]);
+          converted[key] = VERBATIM_KEYS.has(key) ? item[key] : convert(item[key]);
         });
         return converted;
       }
@@ -627,6 +646,99 @@ export class ConfigLoader {
     };
 
     return convert(obj) as ConfigRecord;
+  }
+
+  /**
+   * Builds `CATALOGS` from the environment, the only source of catalogs.
+   *
+   * Each non-blank `<NAME>_CATALOG_TYPE` variable declares the catalog `<name>`
+   * (lower-cased), described by the other `<NAME>_*` variables.
+   *
+   * @param config - Configuration record after env resolution and coercion.
+   * @returns The configuration with the declared catalogs, in alphabetical order.
+   * @throws {Error} When a declared catalog is incomplete or malformed.
+   */
+  // Construction de CATALOGS à partir des variables <NOM>_CATALOG_TYPE
+  private buildCatalogsFromEnv(config: ConfigRecord): ConfigRecord {
+    const prefixes = Object.keys(process.env)
+      .map((key) => CATALOG_TYPE_VARIABLE.exec(key)?.[1])
+      .filter((prefix): prefix is string =>
+        Boolean(prefix && process.env[`${prefix}_CATALOG_TYPE`]?.trim()),
+      )
+      .sort();
+
+    const catalogs: ConfigRecord = {};
+    for (const prefix of prefixes) {
+      catalogs[prefix.toLowerCase()] = this.readCatalog(prefix);
+    }
+    return { ...config, CATALOGS: catalogs };
+  }
+
+  /**
+   * Reads the `<PREFIX>_*` variables describing one catalog.
+   *
+   * Values are taken verbatim (no numeric or boolean coercion), so that
+   * credentials made of digits stay intact. A blank variable counts as unset.
+   *
+   * @param prefix - Upper-case catalog name, prefix of its variables.
+   * @returns The catalog configuration.
+   * @throws {Error} When the type or the Postgres port is invalid, the data path
+   *   is missing, or only one of the two S3 credentials is set.
+   */
+  // Lecture des variables d'un catalogue, sans conversion de type implicite
+  private readCatalog(prefix: string): ConfigRecord {
+    const read = (suffix: string): string | undefined => {
+      const value = process.env[`${prefix}_${suffix}`];
+      return value?.trim() ? value : undefined;
+    };
+
+    const type = read('CATALOG_TYPE')?.trim();
+    if (type !== 'file' && type !== 'postgres') {
+      throw new Error(`${prefix}_CATALOG_TYPE must be "file" or "postgres"; got: ${type}`);
+    }
+
+    const dataPath = read('DATA_PATH');
+    if (!dataPath) {
+      throw new Error(`${prefix}_DATA_PATH is required.`);
+    }
+
+    const catalog: ConfigRecord = {
+      TYPE: type,
+      PATH: read('CATALOG_PATH'),
+      DATA_PATH: dataPath,
+      // Lecture seule sauf demande contraire explicite
+      READ_ONLY: read('READ_ONLY')?.trim().toLowerCase() !== 'false',
+      SCHEMAS: read('SCHEMAS'),
+    };
+
+    if (type === 'postgres') {
+      // Port interpolé tel quel dans le SQL : entier exigé
+      const port = Number(read('PG_PORT') ?? 5432);
+      if (!Number.isInteger(port) || port <= 0) {
+        throw new Error(`${prefix}_PG_PORT must be a positive integer.`);
+      }
+      catalog['POSTGRES'] = {
+        HOST: read('PG_HOST') ?? '',
+        PORT: port,
+        DATABASE: read('PG_DATABASE') ?? '',
+        USER: read('PG_USER') ?? '',
+        PASSWORD: read('PG_PASSWORD') ?? '',
+      };
+    }
+
+    // Identifiants S3 propres au catalogue : les deux ou aucun
+    const accessKey = read('AWS_ACCESS_KEY_ID');
+    const secretKey = read('AWS_SECRET_ACCESS_KEY');
+    if (Boolean(accessKey) !== Boolean(secretKey)) {
+      throw new Error(
+        `${prefix}_AWS_ACCESS_KEY_ID and ${prefix}_AWS_SECRET_ACCESS_KEY must be set together.`,
+      );
+    }
+    if (accessKey && secretKey) {
+      catalog['S3'] = { ACCESS_KEY: accessKey, SECRET_KEY: secretKey };
+    }
+
+    return catalog;
   }
 
   /**
@@ -743,6 +855,16 @@ export class ConfigLoader {
    */
   // Validation de la présence des champs obligatoires au démarrage
   private validateRequiredFields(config: ConfigRecord): void {
+    // Présence d'au moins un catalogue, vérifiée en premier : sans catalogue,
+    // ALLOWED_CATALOGS manque aussi et masquerait la cause
+    const catalogs = config['CATALOGS'] as Record<string, unknown> | undefined;
+    if (!catalogs || Object.keys(catalogs).length === 0) {
+      throw new Error(
+        'No catalogs configured. Declare at least one with <NAME>_CATALOG_TYPE=file|postgres ' +
+          'and <NAME>_DATA_PATH.',
+      );
+    }
+
     const required: { path: string; label: string }[] = [
       { path: 'API.PORT', label: 'PORT' },
       { path: 'CATALOG_ROUTING.DEFAULT_CATALOG', label: 'DEFAULT_CATALOG' },
@@ -767,14 +889,6 @@ export class ConfigLoader {
       throw new Error(
         `Missing required configuration: ${missing.join(', ')}. ` +
           `Check your environment variables or config files.`,
-      );
-    }
-
-    // Présence d'au moins un catalogue configuré
-    const catalogs = config['CATALOGS'] as Record<string, unknown> | undefined;
-    if (!catalogs || Object.keys(catalogs).length === 0) {
-      throw new Error(
-        'No catalogs configured. Add at least one entry to CATALOGS in database.yaml.',
       );
     }
   }

@@ -554,21 +554,34 @@ describe('ConfigLoader – loadConfig with empty defaults', () => {
   afterEach(() => {
     configLoader.config = savedConfig;
     mockYamlParse.mockReturnValue(validConfig);
-    delete process.env.TEST_LAKE_SCHEMAS;
+    delete process.env.LAKE_SCHEMAS;
     delete process.env.TEST_ALLOWED;
   });
 
-  /** Loads a config whose SCHEMAS and ALLOWED_CATALOGS come from placeholders. */
+  const savedEnv = { ...process.env };
+
+  beforeEach(() => {
+    // Deux catalogues déclarés, et eux seuls
+    for (const key of Object.keys(process.env)) {
+      if (key.endsWith('_CATALOG_TYPE')) delete process.env[key];
+    }
+    for (const name of ['LAKE', 'OTHER']) {
+      process.env[`${name}_CATALOG_TYPE`] = 'file';
+      process.env[`${name}_DATA_PATH`] = 'data/';
+    }
+  });
+
+  afterAll(() => {
+    process.env = savedEnv;
+  });
+
+  /** Loads a config whose SCHEMAS and ALLOWED_CATALOGS come from the environment. */
   const load = (): { catalogs: Record<string, Record<string, unknown>>; allowed: unknown } => {
     mockYamlParse.mockReturnValue({
       ...validConfig,
       CATALOG_ROUTING: {
         DEFAULT_CATALOG: 'lake',
         ALLOWED_CATALOGS: '${TEST_ALLOWED:-}',
-      },
-      CATALOGS: {
-        lake: { PATH: 'a.ducklake', SCHEMAS: '${TEST_LAKE_SCHEMAS:-}' },
-        other: { PATH: 'b.ducklake', SCHEMAS: '${TEST_OTHER_SCHEMAS:-}' },
       },
     });
     configLoader.config = null;
@@ -588,7 +601,7 @@ describe('ConfigLoader – loadConfig with empty defaults', () => {
   });
 
   test('a variable set to a JSON list gives that catalog an allow-list, the others none', () => {
-    process.env.TEST_LAKE_SCHEMAS = '["main", "staging"]';
+    process.env.LAKE_SCHEMAS = '["main", "staging"]';
     process.env.TEST_ALLOWED = '["lake"]';
     const { catalogs, allowed } = load();
 
@@ -598,12 +611,106 @@ describe('ConfigLoader – loadConfig with empty defaults', () => {
   });
 
   test('a variable set but empty behaves like an unset one', () => {
-    process.env.TEST_LAKE_SCHEMAS = '';
+    process.env.LAKE_SCHEMAS = '';
     process.env.TEST_ALLOWED = '';
     const { catalogs, allowed } = load();
 
     expect('SCHEMAS' in catalogs.lake).toBe(false);
     expect(allowed).toEqual(['lake', 'other']);
+  });
+});
+
+// ─── Catalogues déclarés par l'environnement ──────────────────────────────────
+
+describe('ConfigLoader – catalogs from the environment', () => {
+  const savedEnv = { ...process.env };
+  let savedConfig: Record<string, unknown> | null;
+
+  beforeAll(() => {
+    savedConfig = configLoader.config;
+  });
+
+  beforeEach(() => {
+    process.env = { ...savedEnv };
+    for (const key of Object.keys(process.env)) {
+      if (key.endsWith('_CATALOG_TYPE')) delete process.env[key];
+    }
+    mockYamlParse.mockReturnValue({
+      ...validConfig,
+      CATALOG_ROUTING: { DEFAULT_CATALOG: 'trade_analysis', ALLOWED_CATALOGS: '' },
+      // Un bloc CATALOGS resté dans un YAML n'est pas une source de catalogues
+      CATALOGS: { from_yaml: {} },
+    });
+  });
+
+  afterAll(() => {
+    process.env = savedEnv;
+    configLoader.config = savedConfig;
+    mockYamlParse.mockReturnValue(validConfig);
+  });
+
+  /** Reloads the configuration with the given variables added. */
+  const load = (variables: Record<string, string>): Record<string, Record<string, unknown>> => {
+    Object.assign(process.env, variables);
+    configLoader.config = null;
+    return (
+      configLoader.loadConfig() as unknown as {
+        CATALOGS: Record<string, Record<string, unknown>>;
+      }
+    ).CATALOGS;
+  };
+
+  const file = { TRADE_ANALYSIS_CATALOG_TYPE: 'file', TRADE_ANALYSIS_DATA_PATH: 's3://b/t/' };
+  const postgres = {
+    TRADE_ANALYSIS_CATALOG_TYPE: 'postgres',
+    TRADE_ANALYSIS_DATA_PATH: 's3://b/t/',
+    TRADE_ANALYSIS_PG_HOST: 'pg',
+    TRADE_ANALYSIS_PG_DATABASE: 'trade',
+  };
+
+  test('serves exactly the declared catalogs, named in lower case, read-only by default', () => {
+    const catalogs = load({ ...file, ALPHA_CATALOG_TYPE: 'file', ALPHA_DATA_PATH: 'a/' });
+
+    expect(Object.keys(catalogs)).toEqual(['alpha', 'trade_analysis']);
+    expect(catalogs.trade_analysis).toMatchObject({
+      TYPE: 'file',
+      DATA_PATH: 's3://b/t/',
+      READ_ONLY: true,
+    });
+    expect(catalogs.trade_analysis.S3).toBeUndefined();
+  });
+
+  test('a blank declaration is ignored', () => {
+    expect(Object.keys(load({ ...file, OLD_CATALOG_TYPE: '' }))).toEqual(['trade_analysis']);
+  });
+
+  test('keeps credentials made of digits or of boolean words as strings', () => {
+    const catalogs = load({
+      ...postgres,
+      TRADE_ANALYSIS_PG_USER: 'true',
+      TRADE_ANALYSIS_PG_PASSWORD: '000123456789012345678',
+      TRADE_ANALYSIS_AWS_ACCESS_KEY_ID: '0042',
+      TRADE_ANALYSIS_AWS_SECRET_ACCESS_KEY: '1.50',
+    });
+
+    expect(catalogs.trade_analysis.POSTGRES).toEqual({
+      HOST: 'pg',
+      PORT: 5432,
+      DATABASE: 'trade',
+      USER: 'true',
+      PASSWORD: '000123456789012345678',
+    });
+    expect(catalogs.trade_analysis.S3).toEqual({ ACCESS_KEY: '0042', SECRET_KEY: '1.50' });
+  });
+
+  test.each<[string, Record<string, string>, string]>([
+    ['no declaration', {}, 'No catalogs configured'],
+    ['an unknown type', { X_CATALOG_TYPE: 'mysql' }, 'X_CATALOG_TYPE must be'],
+    ['a missing data path', { X_CATALOG_TYPE: 'file' }, 'X_DATA_PATH is required'],
+    ['a non-numeric port', { ...postgres, TRADE_ANALYSIS_PG_PORT: '5432;' }, 'PG_PORT must be'],
+    ['a lone S3 key', { ...file, TRADE_ANALYSIS_AWS_ACCESS_KEY_ID: 'k' }, 'must be set together'],
+  ])('rejects %s', (_label, variables, message) => {
+    expect(() => load(variables)).toThrow(message);
   });
 });
 
