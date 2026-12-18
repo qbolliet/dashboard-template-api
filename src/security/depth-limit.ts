@@ -14,10 +14,7 @@ import { config } from '../utils/config-loader.js';
 
 /** Union of AST node types that may carry a selection set. */
 type SelectableNode =
-  | FieldNode
-  | InlineFragmentNode
-  | FragmentDefinitionNode
-  | OperationDefinitionNode;
+  FieldNode | InlineFragmentNode | FragmentDefinitionNode | OperationDefinitionNode;
 
 // ─── Fonctions de calcul de profondeur ──────────────────────────────────────
 
