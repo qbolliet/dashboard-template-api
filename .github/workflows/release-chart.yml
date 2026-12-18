@@ -45,3 +45,50 @@ jobs:
           mark_as_latest: true
         env:
           CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # OCI publication of the same chart, for consumers (Argo CD, `helm install oci://…`) that read
+  # an OCI registry rather than an HTTP Helm repository. Separate job from `release`: chart-releaser
+  # fails on an already published release, which would prevent replaying the OCI publication alone
+  # (`workflow_dispatch`) for a version whose archive already exists.
+  publish-oci:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v5
+        with:
+          version: v3.15.4
+
+      - name: Check chart version against the tag
+        env:
+          TAG_PREFIX: v
+        run: |
+          # Top-level `version` field (dependency ones are indented), without comment or quotes
+          version=$(sed -n 's/^version:[[:space:]]*//p' helm/dashboard-template-api/Chart.yaml | sed 's/[[:space:]]*#.*//' | tr -d "\"' \r")
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$version" != "${GITHUB_REF_NAME#"$TAG_PREFIX"}" ]; then
+            echo "::error::Chart.yaml version ${version:-absente} differs from tag $GITHUB_REF_NAME"
+            exit 1
+          fi
+          echo "CHART_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Publish chart to GHCR (OCI)
+        env:
+          OCI_REPOSITORY: oci://ghcr.io/${{ github.repository_owner }}/charts
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$REGISTRY_TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          # A published version is immutable: no overwrite on a replay
+          if helm show chart "$OCI_REPOSITORY/dashboard-template-api" --version "$CHART_VERSION" >/dev/null 2>&1; then
+            echo "::notice::dashboard-template-api $CHART_VERSION already published to $OCI_REPOSITORY, skipping"
+            exit 0
+          fi
+          # The Redis sub-chart (Bitnami) is embedded in the archive
+          helm repo add bitnami https://charts.bitnami.com/bitnami
+          helm package helm/dashboard-template-api --dependency-update -d packages
+          helm push "packages/dashboard-template-api-$CHART_VERSION.tgz" "$OCI_REPOSITORY"
