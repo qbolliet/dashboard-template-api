@@ -22,6 +22,14 @@ helm repo update
 helm search repo dta
 ```
 
+The same chart is also published as an OCI artifact on GHCR, with the same version as the release tag. No `helm repo add` is needed:
+
+```bash
+helm install api oci://ghcr.io/qbolliet/charts/dashboard-template-api --version <chart version> -f values.prod.yaml
+```
+
+Argo CD reads this registry with `repoURL: ghcr.io/qbolliet/charts` (no `oci://` prefix), `chart: dashboard-template-api` and `targetRevision: '<chart version>'`.
+
 You can also install directly from the source tree (clone the repo, then `helm install api ./helm/dashboard-template-api`).
 
 ## Install
