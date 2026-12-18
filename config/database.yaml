@@ -1,40 +1,17 @@
-# Chaque catalogue peut être adossé soit à un fichier `.ducklake` (TYPE: file,
-# cas statique), soit à une base Postgres (TYPE: postgres, catalogue mis à jour à
-# chaud par un writer externe). Pour un catalogue Postgres, renseigner le bloc
-# POSTGRES (les identifiants transitent par un secret DuckDB, pas par les logs)
-# et faire pointer DATA_PATH vers le stockage des Parquet (souvent s3://...).
-CATALOGS:
-  default:
-    TYPE: ${DEFAULT_CATALOG_TYPE:-file}
-    PATH: ${DEFAULT_CATALOG_PATH:-../dashboard-template-database/outputs/default.ducklake}
-    DATA_PATH: ${DEFAULT_DATA_PATH:-../dashboard-template-database/outputs/default_data/}
-    READ_ONLY: ${DEFAULT_READ_ONLY:-true}
-    # Liste blanche des schémas servis (JSON dans une variable d'env). Vide ou absente :
-    # tous les schémas du catalogue sont servis, découverts à l'attach et à chaque
-    # rechargement (« main » d'abord, puis l'ordre alphabétique). Fournie : seuls ces
-    # schémas sont servis, le premier étant le défaut quand la requête n'en précise aucun.
-    SCHEMAS: ${DEFAULT_SCHEMAS:-}
-    # Utilisé uniquement quand TYPE=postgres
-    POSTGRES:
-      HOST: ${DEFAULT_PG_HOST:-}
-      PORT: ${DEFAULT_PG_PORT:-5432}
-      DATABASE: ${DEFAULT_PG_DATABASE:-}
-      USER: ${DEFAULT_PG_USER:-}
-      PASSWORD: ${DEFAULT_PG_PASSWORD:-}
-  macroeconomics:
-    # Convention pour activer Postgres : MACROECONOMICS_CATALOG_TYPE=postgres
-    # + bloc POSTGRES (cf. clés MACROECONOMICS_PG_HOST / _PORT / _DATABASE / _USER / _PASSWORD)
-    TYPE: ${MACROECONOMICS_CATALOG_TYPE:-file}
-    PATH: ${MACROECONOMICS_CATALOG_PATH:-../dashboard-template-database/outputs/macroeconomics.ducklake}
-    DATA_PATH: ${MACROECONOMICS_DATA_PATH:-../dashboard-template-database/outputs/macroeconomics_data/}
-    READ_ONLY: ${MACROECONOMICS_READ_ONLY:-true}
-    SCHEMAS: ${MACROECONOMICS_SCHEMAS:-}
-  public_finance:
-    TYPE: ${PUBLIC_FINANCE_CATALOG_TYPE:-file}
-    PATH: ${PUBLIC_FINANCE_CATALOG_PATH:-../dashboard-template-database/outputs/public_finance.ducklake}
-    DATA_PATH: ${PUBLIC_FINANCE_DATA_PATH:-../dashboard-template-database/outputs/public_finance_data/}
-    READ_ONLY: ${PUBLIC_FINANCE_READ_ONLY:-true}
-    SCHEMAS: ${PUBLIC_FINANCE_SCHEMAS:-}
+# Catalogues DuckLake : aucun n'est déclaré ici. Chaque variable d'environnement
+# <NOM>_CATALOG_TYPE (file | postgres) déclare le catalogue <nom> (en minuscules),
+# décrit par les variables de même préfixe :
+#   <NOM>_DATA_PATH      stockage des Parquet (local ou s3://...), obligatoire
+#   <NOM>_CATALOG_PATH   fichier .ducklake (TYPE file)
+#   <NOM>_READ_ONLY      true par défaut
+#   <NOM>_SCHEMAS        liste blanche JSON ; vide ou absente : tous les schémas du
+#                        catalogue sont servis, découverts à l'attach et à chaque
+#                        rechargement (« main » d'abord, puis l'ordre alphabétique) ;
+#                        fournie : seuls ceux-là, le premier étant le défaut
+#   <NOM>_PG_HOST / _PG_PORT / _PG_DATABASE / _PG_USER / _PG_PASSWORD (TYPE postgres ;
+#                        les identifiants transitent par un secret DuckDB, pas par les logs)
+#   <NOM>_AWS_ACCESS_KEY_ID / _AWS_SECRET_ACCESS_KEY : identifiants S3 propres au
+#                        catalogue (facultatifs, les identifiants S3 globaux sinon)
 
 DATABASE:
   POOL:
@@ -59,7 +36,7 @@ CATALOG_FRESHNESS:
 
 CATALOG_ROUTING:
   DEFAULT_CATALOG: ${DEFAULT_CATALOG:-default}
-  # Vide : tous les catalogues de CATALOGS sont autorisés. Fournie (JSON) : seuls ceux-là.
+  # Vide : tous les catalogues déclarés sont autorisés. Fournie (JSON) : seuls ceux-là.
   ALLOWED_CATALOGS: ${ALLOWED_CATALOGS:-}
   ALLOW_CROSS_CATALOG_QUERIES: ${ALLOW_CROSS_CATALOG_QUERIES:-false}
 

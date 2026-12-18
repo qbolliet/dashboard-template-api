@@ -50,7 +50,6 @@ ingress:
 
 config:
   DEFAULT_CATALOG: default
-  ALLOWED_CATALOGS: '["default"]'
   AWS_REGION: eu-west-1
   TRUSTED_PROXIES: '["10.0.0.0/8"]'
   CORS_ORIGINS: '["https://qbolliet.github.io"]' # one origin per frontend querying the API
@@ -181,26 +180,190 @@ config:
   DEFAULT_CATALOG: default
   ALLOWED_CATALOGS: '["default", "macroeconomics", "internal"]'
 
-# Postgres credentials are kept out of the ConfigMap and rendered into the Secret.
-secrets:
-  existingSecret: api-secrets
-  # Or, inline (dev only):
-  # postgresCatalogs:
-  #   internal:
-  #     user: catalog_ro
-  #     password: ...
+# Each Postgres catalog reads the Secret of its own read role
+# (`postgres.existingSecret`, see below).
 ```
 
-The chart renders the following env vars per catalog:
-`<NAME_UPPER>_CATALOG_TYPE`, `<NAME>_CATALOG_PATH`, `<NAME>_DATA_PATH`,
-`<NAME>_READ_ONLY`, `<NAME>_SCHEMAS`. Postgres catalogs additionally render
-`<NAME>_PG_HOST`, `<NAME>_PG_PORT`, `<NAME>_PG_DATABASE` (in the ConfigMap)
-and `<NAME>_PG_USER`, `<NAME>_PG_PASSWORD` (in the Secret).
+The catalogs declared under `catalogs:` are the only ones the API serves. The
+chart renders the following env vars per catalog: `<NAME_UPPER>_CATALOG_TYPE`,
+`<NAME>_CATALOG_PATH`, `<NAME>_DATA_PATH`, `<NAME>_READ_ONLY`, `<NAME>_SCHEMAS`.
+Postgres catalogs additionally render `<NAME>_PG_HOST`, `<NAME>_PG_PORT`,
+`<NAME>_PG_DATABASE` (in the ConfigMap) and receive `<NAME>_PG_USER`,
+`<NAME>_PG_PASSWORD` from a Secret.
 
 `schemas` is an optional JSON-encoded allow-list of DuckLake schemas. When unset the
 variable is not rendered and the API serves every schema of the catalog, discovered
 at startup and at each reload (`main` first, so it is the default). When set, the
 first element is the default when a request omits the `schema` argument.
+
+### Credentials of a catalog
+
+| Mode                      | Values                                    | Secret keys                                                   |
+| ------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
+| Own Secret (recommended)  | `catalogs.<name>.postgres.existingSecret` | `username` / `password`, renamed by `userKey` / `passwordKey` |
+| Application Secret        | `secrets.existingSecret`                  | `<NAME>_PG_USER` / `<NAME>_PG_PASSWORD`                       |
+| Chart-rendered (dev only) | `secrets.postgresCatalogs.<name>`         | none: `user` and `password` are written in the values         |
+
+A catalog uses one mode: the rendering fails when `postgres.existingSecret` and
+`secrets.postgresCatalogs.<name>` are both set. The chart cannot look into an
+external application Secret: when it also carries `<NAME>_PG_USER`, the catalog's
+own Secret wins.
+
+The rendering also fails when a catalog name is not made of lower-case letters,
+digits and underscores, or when `config.DEFAULT_CATALOG` names no declared catalog.
+
+## Plugging in a project
+
+Connecting a project to the API takes one values file. The chart, the image and
+the files of the other projects stay untouched. This works for any DuckLake
+catalog following the data contract (each served schema holds `fact_table`,
+`metadata` and `dataset_metadata`, with a supported `schema_version`), whatever
+tool writes it.
+
+### 1. Create the read role of the project
+
+The API only reads. In the Postgres database holding the DuckLake catalog:
+
+```sql
+CREATE ROLE trade_reader LOGIN PASSWORD 'change-me';
+GRANT CONNECT ON DATABASE trade_analysis TO trade_reader;
+-- connected to the trade_analysis database; DuckLake keeps its tables in "public" by default
+GRANT USAGE ON SCHEMA public TO trade_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO trade_reader;
+-- tables the writer creates later (replace trade_writer with its role)
+ALTER DEFAULT PRIVILEGES FOR ROLE trade_writer IN SCHEMA public
+  GRANT SELECT ON TABLES TO trade_reader;
+```
+
+Store its credentials in a Secret of the API's namespace. The keys `username` and
+`password` are those of a `kubernetes.io/basic-auth` Secret, which operators such
+as CloudNativePG use for their roles:
+
+```bash
+kubectl -n dta create secret generic trade-reader \
+  --type=kubernetes.io/basic-auth \
+  --from-literal=username=trade_reader \
+  --from-literal=password="$PASSWORD"
+```
+
+### 2. Write the values file of the project
+
+```yaml
+# projects/trade_analysis.yaml
+catalogs:
+  trade_analysis: # catalog name in the API
+    type: postgres
+    dataPath: s3://my-bucket/trade_analysis/
+    postgres:
+      host: pg-rw
+      database: trade_analysis
+      existingSecret: trade-reader
+```
+
+- Keep only `catalogs.<name>` entries in this file: any other key would override
+  the installation or another project.
+- Give each catalog a name of its own. Helm merges the files map by map, so two
+  files using the same name are merged without any error, the last one winning.
+- Leave `schemas` out: every conformant schema is discovered, including those
+  published later.
+- Keys other than `username` / `password`: set `postgres.userKey` and
+  `postgres.passwordKey`.
+
+The S3 keys of the application Secret serve every catalog. A project whose files
+need other keys adds its own Secret (they apply to its `s3://` paths only, with
+the global region and endpoint; each catalog needs a prefix of its own):
+
+```yaml
+catalogs:
+  trade_analysis:
+    s3:
+      existingSecret: trade-s3
+      # accessKeyIdKey: AWS_ACCESS_KEY_ID
+      # secretAccessKeyKey: AWS_SECRET_ACCESS_KEY
+```
+
+### 3. Deploy
+
+The installation has its own file, which removes the example catalog of the chart
+and names the default catalog among those of the projects:
+
+```yaml
+# values.instance.yaml
+config:
+  DEFAULT_CATALOG: trade_analysis
+catalogs:
+  default: null
+secrets:
+  existingSecret: api-secrets
+```
+
+#### With Helm alone
+
+```bash
+helm upgrade --install api dta/dashboard-template-api -n dta \
+  -f values.instance.yaml \
+  -f projects/trade_analysis.yaml \
+  -f projects/forecast.yaml
+```
+
+Pass every project file at each upgrade: a catalog whose file is left out is removed.
+
+#### With ArgoCD
+
+Keep these files in a git repository and list them in one Application, the chart
+coming from its repository (ArgoCD 2.6 or later, multiple sources). Adding a
+project is committing its file and adding one line to `valueFiles`.
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: api
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dta
+  sources:
+    - repoURL: https://raw.githubusercontent.com/qbolliet/dashboard-template-api/gh-pages-charts/
+      chart: dashboard-template-api
+      targetRevision: '<chart version>'
+      helm:
+        releaseName: api
+        valueFiles:
+          - $values/values.instance.yaml
+          - $values/projects/trade_analysis.yaml
+          - $values/projects/forecast.yaml
+    - repoURL: https://github.com/<org>/<deployment-repo>.git
+      targetRevision: main
+      ref: values
+  # The Redis sub-chart draws a new password at each rendering: keep the first one
+  ignoreDifferences:
+    - kind: Secret
+      name: api-redis
+      jsonPointers:
+        - /data/redis-password
+    - group: apps
+      kind: StatefulSet
+      name: api-redis-master
+      jsonPointers:
+        - /spec/template/metadata/annotations/checksum~1secret
+  syncPolicy:
+    syncOptions:
+      - RespectIgnoreDifferences=true
+```
+
+### 4. Check
+
+```bash
+kubectl -n dta rollout status deploy/api-dashboard-template-api
+curl https://api.mydomain.org/graphql -H 'content-type: application/json' \
+  -d '{"query":"{ getCatalogs { id schemas { name } } }"}'
+```
+
+The pods read the Secrets at startup: after rotating a password, run
+`kubectl -n dta rollout restart deploy/api-dashboard-template-api`.
 
 ## Redis: in-chart vs external
 

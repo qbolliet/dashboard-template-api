@@ -1,0 +1,6 @@
+# Valeurs propres à l'installation : retrait du catalogue d'exemple du chart et
+# choix du catalogue par défaut parmi ceux des projets
+config:
+  DEFAULT_CATALOG: trade_analysis
+catalogs:
+  default: null

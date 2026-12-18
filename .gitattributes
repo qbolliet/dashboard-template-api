@@ -1,3 +1,5 @@
 # The versioned GraphQL SDL must be byte-identical on every OS (the repo is
 # developed on Windows): `schema:check` compares the regenerated file with git.
 schema.graphql text eol=lf
+# Scripts shell exécutés sous Linux (WSL, CI) : fins de ligne LF
+*.sh text eol=lf

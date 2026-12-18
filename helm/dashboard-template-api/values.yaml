@@ -165,7 +165,18 @@ config:
 #   <NAME>_CATALOG_TYPE, <NAME>_CATALOG_PATH, <NAME>_DATA_PATH,
 #   <NAME>_READ_ONLY, <NAME>_SCHEMAS (JSON-encoded list).
 # When `type: postgres`, the block also renders <NAME>_PG_HOST / _PG_PORT /
-# _PG_DATABASE; credentials must go in `secrets.postgresCatalogs.<name>` below.
+# _PG_DATABASE.
+#
+# The API serves these catalogs and no other. Helm merges the `catalogs` maps of
+# several values files (e.g. one file per project): give each catalog a distinct
+# name, since two files using the same one are silently merged, the last winning.
+# A catalog of this file is removed with `catalogs.<name>: null`.
+# Names: lower-case letters, digits and underscores, starting with a letter.
+#
+# Postgres credentials of a catalog, one of the two modes (never both):
+#   - its own Secret: `catalogs.<name>.postgres.existingSecret` (recommended);
+#   - the application Secret: `secrets.postgresCatalogs.<name>` below, or the
+#     <NAME>_PG_USER / <NAME>_PG_PASSWORD keys of `secrets.existingSecret`.
 catalogs:
   default:
     # "file" (.ducklake file, default) or "postgres" (live catalog written by
@@ -181,18 +192,27 @@ catalogs:
     # request omits the `schema` argument.
     # schemas: '["main"]'
     # Postgres connection details (used only when type=postgres).
-    # Credentials go in secrets.postgresCatalogs.<name> below.
     # postgres:
     #   host: ''
     #   port: 5432
     #   database: ''
+    #   # Secret holding the credentials of this catalog's read role
+    #   existingSecret: ''
+    #   userKey: username
+    #   passwordKey: password
+    # Optional S3 credentials of this catalog only, for its s3:// paths. Unset:
+    # the AWS_* keys of the application Secret apply.
+    # s3:
+    #   existingSecret: ''
+    #   accessKeyIdKey: AWS_ACCESS_KEY_ID
+    #   secretAccessKeyKey: AWS_SECRET_ACCESS_KEY
 
 # -- Application secrets
 # Either inline `data` (for dev/test) or point at an existing Secret managed
 # externally (ExternalSecrets / SealedSecrets / sops). Production should
 # always set `existingSecret` and leave `data` empty.
-# For Postgres-backed catalogs, the existing Secret must also carry
-# <NAME>_PG_USER / <NAME>_PG_PASSWORD for each Postgres catalog.
+# For Postgres-backed catalogs without their own `postgres.existingSecret`, the
+# existing Secret must also carry <NAME>_PG_USER / <NAME>_PG_PASSWORD.
 secrets:
   existingSecret: ''
   data:

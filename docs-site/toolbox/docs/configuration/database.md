@@ -9,39 +9,31 @@ Defines the DuckLake catalogs the API serves and the connection pool settings.
 
 ## Catalogs
 
-```yaml
-CATALOGS:
-  default:
-    PATH: ${DEFAULT_CATALOG_PATH:-../dashboard-template-database/outputs/default.ducklake}
-    DATA_PATH: ${DEFAULT_DATA_PATH:-../dashboard-template-database/outputs/default_data/}
-    READ_ONLY: ${DEFAULT_READ_ONLY:-true}
-    SCHEMAS: ${DEFAULT_SCHEMAS:-}
-  macroeconomics:
-    PATH: ${MACROECONOMICS_CATALOG_PATH:-...}
-    DATA_PATH: ${MACROECONOMICS_DATA_PATH:-...}
-    READ_ONLY: ${MACROECONOMICS_READ_ONLY:-true}
-    SCHEMAS: ${MACROECONOMICS_SCHEMAS:-}
-  public_finance:
-    PATH: ${PUBLIC_FINANCE_CATALOG_PATH:-...}
-    DATA_PATH: ${PUBLIC_FINANCE_DATA_PATH:-...}
-    READ_ONLY: ${PUBLIC_FINANCE_READ_ONLY:-true}
-    SCHEMAS: ${PUBLIC_FINANCE_SCHEMAS:-}
-```
+The file declares no catalog: they all come from the environment. Each
+`<NAME>_CATALOG_TYPE` variable declares the catalog `<name>` (lower-cased), and
+only the declared catalogs are served. The API refuses to start without any.
 
-Each catalog entry takes:
-
-| Key         | Description                                                                                                                                                                                                                                        |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PATH`      | Path to the `.ducklake` catalog file                                                                                                                                                                                                               |
-| `DATA_PATH` | Path to the associated data directory                                                                                                                                                                                                              |
-| `READ_ONLY` | Should always be `true` in production                                                                                                                                                                                                              |
-| `SCHEMAS`   | Optional allow-list of the schemas to serve. Empty or absent (the default): every schema of the catalog is served. Otherwise a YAML list or a JSON-encoded string from an env var; the first element is the default when a request omits `schema`. |
+| Variable                                              | Description                                                                                                                                                                                              |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<NAME>_CATALOG_TYPE`                                 | `file` (a `.ducklake` file) or `postgres` (a catalog updated live by an external writer)                                                                                                                 |
+| `<NAME>_DATA_PATH`                                    | Data directory or `s3://` prefix of the Parquet files. Required                                                                                                                                          |
+| `<NAME>_CATALOG_PATH`                                 | Path to the `.ducklake` file (`file` catalogs)                                                                                                                                                           |
+| `<NAME>_READ_ONLY`                                    | `true` by default; should stay so in production                                                                                                                                                          |
+| `<NAME>_SCHEMAS`                                      | Optional allow-list of the schemas to serve. Empty or absent (the default): every schema of the catalog is served. Otherwise a JSON list; the first element is the default when a request omits `schema` |
+| `<NAME>_PG_HOST` / `_PG_PORT` / `_PG_DATABASE`        | Postgres server holding the catalog (`postgres` catalogs; port `5432` by default)                                                                                                                        |
+| `<NAME>_PG_USER` / `_PG_PASSWORD`                     | Credentials of the read role, kept in a DuckDB secret and never logged                                                                                                                                   |
+| `<NAME>_AWS_ACCESS_KEY_ID` / `_AWS_SECRET_ACCESS_KEY` | Optional, set together: S3 credentials of this catalog's `s3://` paths only, instead of the global ones                                                                                                  |
 
 ### Adding a catalog
 
-1. Add a new key under `CATALOGS` in `config/database.yaml`
-2. Set the path env vars or hardcode the paths
-3. Restart the server — the new catalog will be registered automatically
+Set its variables (in `.env` locally, in a values file with the
+[Helm chart](../deployment/kubernetes-helm#plugging-in-a-project)) and restart the server:
+
+```dotenv
+TRADE_CATALOG_TYPE=file
+TRADE_CATALOG_PATH=./data/trade.ducklake
+TRADE_DATA_PATH=./data/trade_data/
+```
 
 ### Multi-schema catalogs
 
@@ -51,16 +43,12 @@ updater is served by every pod within one freshness probe interval (a dropped on
 disappears the same way), without any call. `SCHEMAS` is only an allow-list, for a
 catalog that holds schemas you do not want to expose.
 
-```yaml
-CATALOGS:
-  default:
-    PATH: ...
-    DATA_PATH: ...
-    SCHEMAS: ['main', 'staging'] # optional; 'main' is then the default
+```dotenv
+TRADE_SCHEMAS=["main", "staging"] # optional; 'main' is then the default
 ```
 
 **Nested schemas** (DuckLake 1.1, e.g. `CREATE SCHEMA lake.sales.europe`) are named by
-their full path, levels joined with a dot: `sales.europe`, in `SCHEMAS` as in the `schema`
+their full path, levels joined with a dot: `sales.europe`, in `<NAME>_SCHEMAS` as in the `schema`
 argument of the queries. A qualified table name reads the catalog before the first dot,
 the table after the last one and the schema in between (`"lake"."sales"."europe"."fact_table"`).
 A parent schema that only holds other schemas (`sales`) is discovered like any schema, and
@@ -109,11 +97,11 @@ CATALOG_ROUTING:
   ALLOW_CROSS_CATALOG_QUERIES: ${ALLOW_CROSS_CATALOG_QUERIES:-false}
 ```
 
-| Key                           | Default                 | Description                                                                                                           |
-| ----------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `DEFAULT_CATALOG`             | `default`               | Catalog used when no `catalog` argument or header is provided                                                         |
-| `ALLOWED_CATALOGS`            | every key of `CATALOGS` | Whitelist of catalog IDs that can be queried. Empty or absent: all the catalogs of `CATALOGS`; a JSON list narrows it |
-| `ALLOW_CROSS_CATALOG_QUERIES` | `false`                 | Enable `compareFacts` / `compareAggregatedFacts`                                                                      |
+| Key                           | Default                | Description                                                                                                      |
+| ----------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `DEFAULT_CATALOG`             | `default`              | Catalog used when no `catalog` argument or header is provided                                                    |
+| `ALLOWED_CATALOGS`            | every declared catalog | Whitelist of catalog IDs that can be queried. Empty or absent: all the declared catalogs; a JSON list narrows it |
+| `ALLOW_CROSS_CATALOG_QUERIES` | `false`                | Enable `compareFacts` / `compareAggregatedFacts`                                                                 |
 
 :::tip
 Set `ALLOW_CROSS_CATALOG_QUERIES=true` to enable the cross-catalog comparison queries.

@@ -47,6 +47,7 @@ jobs:
       REDIS_PASSWORD: ''
       ADMIN_API_KEY: ci-test-key
       LOG_TO_FILE: 'false'
+      DEFAULT_CATALOG_TYPE: file
       DEFAULT_CATALOG_PATH: /tmp/test.ducklake
       DEFAULT_DATA_PATH: /tmp/test_data/
       DEFAULT_READ_ONLY: 'false'

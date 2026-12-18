@@ -54,7 +54,8 @@ The config loader reads `NODE_ENV` and picks the matching branch automatically.
 
 The most important changes when using this template:
 
-1. **Add your catalog paths** in `config/database.yaml` or via environment variables
+1. **Declare your catalogs** with environment variables (`<NAME>_CATALOG_TYPE`,
+   `<NAME>_DATA_PATH`…, see [database.yaml](../configuration/database))
 2. **Set your domain** in `config/api.yaml` (`API.DOMAIN`) and your frontend's origin(s) via the
    `CORS_ORIGINS` environment variable (`API.CORS.ORIGINS.production`)
 3. **Tune rate limits** in `config/security.yaml` (`SECURITY.RATE_LIMIT`)

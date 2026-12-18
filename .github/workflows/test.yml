@@ -33,6 +33,7 @@ jobs:
       REDIS_PASSWORD: ''
       ADMIN_API_KEY: ci-test-key
       LOG_TO_FILE: 'false'
+      DEFAULT_CATALOG_TYPE: file
       DEFAULT_CATALOG_PATH: /tmp/test.ducklake
       DEFAULT_DATA_PATH: /tmp/test_data/
       DEFAULT_READ_ONLY: 'false'
@@ -70,6 +71,28 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v5
+        with:
+          version: v3.15.4
+
+      - name: Fetch chart dependencies
+        run: |
+          helm repo add bitnami https://charts.bitnami.com/bitnami
+          helm dependency build helm/dashboard-template-api
+
+      - name: Lint chart
+        run: helm lint helm/dashboard-template-api
+
+      - name: Test chart rendering
+        run: bash tests/helm/render-test.sh
 
   commitlint:
     if: github.event_name == 'pull_request'

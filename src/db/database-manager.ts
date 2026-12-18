@@ -244,6 +244,12 @@ class DatabaseManager {
       // Résolution du chemin de données (local résolu en absolu, URI distante telle quelle)
       const dataPath = this.resolveDataPath(catalogConfig.DATA_PATH);
 
+      // Identifiants S3 propres au catalogue, s'il en a
+      const s3 = catalogConfig.S3 && {
+        accessKey: catalogConfig.S3.ACCESS_KEY,
+        secretKey: catalogConfig.S3.SECRET_KEY,
+      };
+
       // Catalogue adossé à Postgres : pas de fichier à résoudre/vérifier
       if (type === 'postgres') {
         const pg = catalogConfig.POSTGRES;
@@ -268,6 +274,7 @@ class DatabaseManager {
             user: pg.USER,
             password: pg.PASSWORD,
           },
+          ...(s3 && { s3 }),
         });
         continue;
       }
@@ -304,6 +311,7 @@ class DatabaseManager {
         path: catalogPath,
         dataPath,
         readOnly: catalogConfig.READ_ONLY ?? true,
+        ...(s3 && { s3 }),
       });
     }
 

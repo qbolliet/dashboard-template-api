@@ -1,0 +1,11 @@
+# Fichier de valeurs d'un troisième projet : identifiants S3 propres au catalogue
+catalogs:
+  energy:
+    type: postgres
+    dataPath: s3://other-bucket/energy/
+    postgres:
+      host: pg-rw
+      database: energy
+      existingSecret: energy-reader
+    s3:
+      existingSecret: energy-s3

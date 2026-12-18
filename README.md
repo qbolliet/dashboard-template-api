@@ -102,7 +102,7 @@ dashboard-template-api/
 │   └── utils/                # Config loader, logger, utilities
 ├── config/
 │   ├── api.yaml              # Port, CORS, pagination, timeouts
-│   ├── database.yaml         # DuckLake catalog paths and pool
+│   ├── database.yaml         # Connection pool, routing and S3 (catalogs: <NAME>_* env vars)
 │   ├── security.yaml         # Rate limits, complexity, depth
 │   ├── cache.yaml            # Redis connection and TTL
 │   └── logging.yaml          # Log levels and transports

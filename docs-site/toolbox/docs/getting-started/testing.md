@@ -54,15 +54,20 @@ tests/
     └── comprehensive.test.ts   # End-to-end GraphQL query tests
 ```
 
-## Test configuration overrides
+## Test configuration
 
-When `NODE_ENV=test`, the config loader automatically merges the files in `config/test/`:
+`tests/setup/setup-env.ts` sets the environment of the tests: it declares the
+catalogs and points them to the `data/*.ducklake` files created by
+`npm run test:setup`.
 
-- `config/test/main.yaml` — sets `ENVIRONMENT: test`
-- `config/test/database.yaml` — points catalogs to `data/*.ducklake` files
-- `config/test/security.yaml` — relaxes rate limits and disables slow-query logging
+The Helm chart has its own rendering tests (merged values files, one Secret per
+catalog, refused configurations). They need `helm`, `yq` v4 and the chart
+dependencies:
 
-This means tests run against real DuckLake files but with a controlled, isolated configuration.
+```bash
+helm dependency build helm/dashboard-template-api
+bash tests/helm/render-test.sh
+```
 
 ## Manual testing
 

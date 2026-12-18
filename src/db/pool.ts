@@ -17,6 +17,12 @@ export interface PostgresConnection {
   password: string;
 }
 
+/** S3 credentials proper to one catalog. */
+export interface S3Credentials {
+  accessKey: string;
+  secretKey: string;
+}
+
 /** DuckLake catalog entry to attach to the shared DuckDB instance. */
 export interface CatalogEntry {
   alias: string;
@@ -29,6 +35,8 @@ export interface CatalogEntry {
   dataPath?: string;
   /** Postgres connection. Set when type is 'postgres'. */
   postgres?: PostgresConnection;
+  /** Credentials for this catalog's own S3 files, instead of the global ones. */
+  s3?: S3Credentials;
 }
 
 /** Configuration for the DuckDB connection pool. */
@@ -219,16 +227,72 @@ export const buildCatalogSql = (catalog: CatalogEntry): string[] => {
   ];
 };
 
+// URI servie par les secrets S3 de DuckDB
+const S3_URI_PATTERN = /^s3[an]?:\/\//i;
+
+/**
+ * Lists the options of an S3 secret.
+ *
+ * The region and endpoint are the global ones.
+ *
+ * @param keys - Key id and secret of the secret.
+ * @param scope - URI prefixes the secret is limited to; none: every S3 URI.
+ * @returns The options of a `CREATE SECRET` statement, joined.
+ */
+// Options d'un secret S3, communes au secret global et aux secrets par catalogue
+const s3SecretOptions = (keys: Partial<S3Credentials>, scope: string[] = []): string => {
+  const parts: string[] = [
+    `TYPE S3`,
+    `REGION '${escapeSqlString(config.S3?.REGION ?? 'eu-west-1')}'`,
+  ];
+  if (keys.accessKey) {
+    parts.push(`KEY_ID '${escapeSqlString(keys.accessKey)}'`);
+  }
+  if (keys.secretKey) {
+    parts.push(`SECRET '${escapeSqlString(keys.secretKey)}'`);
+  }
+  if (config.S3?.ENDPOINT) {
+    parts.push(`ENDPOINT '${escapeSqlString(config.S3.ENDPOINT)}'`);
+  }
+  if (scope.length > 0) {
+    parts.push(`SCOPE (${scope.map((uri) => `'${escapeSqlString(uri)}'`).join(', ')})`);
+  }
+  return parts.join(', ');
+};
+
+/**
+ * Builds the S3 secret of a catalog that has its own credentials.
+ *
+ * The secret is scoped to the catalog's S3 URIs (data path and catalog file):
+ * DuckDB picks, for each file, the secret with the longest matching scope, so
+ * these credentials win over the global ones for this catalog only.
+ *
+ * @param catalog - A catalog carrying `s3` credentials.
+ * @returns The `CREATE SECRET` statement.
+ * @throws {Error} If the catalog has no S3 URI to scope the secret to.
+ */
+export const buildCatalogS3SecretSql = (catalog: CatalogEntry): string => {
+  const scope = [catalog.dataPath, catalog.path].filter((uri): uri is string =>
+    Boolean(uri && S3_URI_PATTERN.test(uri)),
+  );
+  if (scope.length === 0) {
+    throw new Error(`Catalog '${catalog.alias}' has S3 credentials but no s3:// path.`);
+  }
+  const secretName = `_api_s3_${sanitizeSecretSuffix(catalog.alias)}`;
+  return `CREATE OR REPLACE SECRET ${secretName} (${s3SecretOptions(catalog.s3 ?? {}, scope)});`;
+};
+
 /**
  * Create an in-memory DuckDB instance configured to attach DuckLake catalogs.
  *
- * Loads ducklake, creates the S3 secret when S3 is enabled and loads the
+ * Loads ducklake, creates the S3 secrets (the global one when S3 is enabled,
+ * one per catalog carrying its own credentials) and loads the
  * postgres extension when a catalog needs it — everything an ATTACH of the
  * given catalogs requires, but no ATTACH itself. Shared by the pool (which then
  * attaches the catalogs for serving) and the freshness probe (which attaches
  * them on a throw-away instance to read the latest state).
  *
- * @param catalogs - Catalogs the instance will attach (decides the extensions).
+ * @param catalogs - Catalogs the instance will attach (decides the extensions and secrets).
  * @returns A configured instance with no catalog attached.
  * @throws {Error} If an extension cannot be loaded or the secret cannot be created.
  */
@@ -243,23 +307,17 @@ export const createConfiguredInstance = async (
     // Chargement de ducklake
     await conn.run('LOAD ducklake;');
 
-    // Support S3 : chargement de httpfs si activé dans la config
-    if (config.S3?.ENABLED) {
+    // Support S3 : httpfs si S3 est activé ou qu'un catalogue a ses identifiants
+    const ownS3 = catalogs.filter((c) => c.s3);
+    if (config.S3?.ENABLED || ownS3.length > 0) {
       await conn.run('INSTALL httpfs FROM core; LOAD httpfs;');
-      const secretParts: string[] = [
-        `TYPE S3`,
-        `REGION '${escapeSqlString(config.S3?.REGION ?? 'eu-west-1')}'`,
-      ];
-      if (config.S3?.ACCESS_KEY) {
-        secretParts.push(`KEY_ID '${escapeSqlString(config.S3.ACCESS_KEY)}'`);
-      }
-      if (config.S3?.SECRET_KEY) {
-        secretParts.push(`SECRET '${escapeSqlString(config.S3.SECRET_KEY)}'`);
-      }
-      if (config.S3?.ENDPOINT) {
-        secretParts.push(`ENDPOINT '${escapeSqlString(config.S3.ENDPOINT)}'`);
-      }
-      await conn.run(`CREATE OR REPLACE SECRET _api_s3 (${secretParts.join(', ')});`);
+    }
+    if (config.S3?.ENABLED) {
+      const global = { accessKey: config.S3.ACCESS_KEY, secretKey: config.S3.SECRET_KEY };
+      await conn.run(`CREATE OR REPLACE SECRET _api_s3 (${s3SecretOptions(global)});`);
+    }
+    for (const catalog of ownS3) {
+      await conn.run(buildCatalogS3SecretSql(catalog));
     }
 
     // Support Postgres : chargement de l'extension si au moins un catalogue l'utilise

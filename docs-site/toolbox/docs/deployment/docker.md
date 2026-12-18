@@ -44,17 +44,18 @@ docker run --rm -p 4000:4000 \
   ghcr.io/qbolliet/dashboard-template-api:latest
 ```
 
-Per-catalog env vars follow the `<NAME_UPPER>_*` convention:
+Each `<NAME>_CATALOG_TYPE` variable declares a catalog; only the declared ones
+are served. Per-catalog env vars follow the `<NAME_UPPER>_*` convention:
 `<NAME>_CATALOG_TYPE`, `<NAME>_CATALOG_PATH`, `<NAME>_DATA_PATH`,
 `<NAME>_READ_ONLY`, `<NAME>_SCHEMAS` (and `<NAME>_PG_HOST` / `_PG_PORT` /
 `_PG_DATABASE` / `_PG_USER` / `_PG_PASSWORD` for Postgres-backed catalogs).
-Add another catalog by listing its name in `ALLOWED_CATALOGS` and exporting
-its env-var block.
+Add another catalog by exporting its env-var block (and listing its name in
+`ALLOWED_CATALOGS` if you set that variable).
 
 `SCHEMAS` is an optional JSON-encoded allow-list. Omit it (or leave it empty) to
 serve every schema of the catalog, discovered at startup and at each reload; set
 `'["main", "staging"]'` to serve only those, `main` being the default. `ALLOWED_CATALOGS`
-works the same way: omitted, every catalog declared in `config/database.yaml` is allowed.
+works the same way: omitted, every declared catalog is allowed.
 
 Verify it is up:
 
