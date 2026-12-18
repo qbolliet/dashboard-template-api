@@ -56,15 +56,7 @@ import type {
 
 /** How the values of one column are packed into an Arrow buffer. */
 export type ColumnKind =
-  | 'int'
-  | 'bigint'
-  | 'float'
-  | 'bool'
-  | 'date'
-  | 'timestamp'
-  | 'decimal'
-  | 'hugeint'
-  | 'utf8';
+  'int' | 'bigint' | 'float' | 'bool' | 'date' | 'timestamp' | 'decimal' | 'hugeint' | 'utf8';
 
 /** Arrow type of one column plus the way its values are packed. */
 interface ColumnPlan {
