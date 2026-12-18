@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/qbolliet/dashboard-template-api/compare/v0.5.0...v0.6.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* a catalog without <NAME>_CATALOG_TYPE is no longer served.
+
+### Features
+
+* declare catalogs from the environment only ([e71cec2](https://github.com/qbolliet/dashboard-template-api/commit/e71cec2d2bcc37af4a0d59a85299c880d7bdc0d3))
+* **helm:** read each catalog's credentials from its own secret ([e2ea109](https://github.com/qbolliet/dashboard-template-api/commit/e2ea1097a7ba4de85736a9bf1c6b5889c3d0e5ce))
+
 ## [0.5.0](https://github.com/qbolliet/dashboard-template-api/compare/v0.4.0...v0.5.0) (2026-10-29)
 
 
