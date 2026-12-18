@@ -12,20 +12,12 @@ The repository ships a Helm chart at `helm/dashboard-template-api/` that provisi
 - A `ConfigMap` for non-secret env, a `Secret` for application secrets
 - A `ServiceAccount` (no token mount), `Service` (ClusterIP)
 
-## Add the chart repo
+## Get the chart
 
-The chart is published on every release tag (`v*.*.*`):
-
-```bash
-helm repo add dta https://raw.githubusercontent.com/qbolliet/dashboard-template-api/gh-pages-charts/
-helm repo update
-helm search repo dta
-```
-
-The same chart is also published as an OCI artifact on GHCR, with the same version as the release tag. No `helm repo add` is needed:
+The chart is published as a public OCI artifact on GHCR on every release tag (`v*.*.*`), with the same version as the tag. There is no Helm repository to add: Helm reads the registry directly.
 
 ```bash
-helm install api oci://ghcr.io/qbolliet/charts/dashboard-template-api --version <chart version> -f values.prod.yaml
+helm show chart oci://ghcr.io/qbolliet/charts/dashboard-template-api --version <chart version>
 ```
 
 Argo CD reads this registry with `repoURL: ghcr.io/qbolliet/charts` (no `oci://` prefix), `chart: dashboard-template-api` and `targetRevision: '<chart version>'`.
@@ -100,7 +92,8 @@ The external Secret (named `api-secrets` above) must contain at minimum:
 Install:
 
 ```bash
-helm install api dta/dashboard-template-api \
+helm install api oci://ghcr.io/qbolliet/charts/dashboard-template-api \
+  --version <chart version> \
   --namespace dta --create-namespace \
   -f values.prod.yaml
 ```
@@ -131,7 +124,7 @@ Raise both together to let longer exports finish during a rollout. `/metrics` ne
 
 ```bash
 # upgrade to a new chart or app version
-helm upgrade api dta/dashboard-template-api -n dta -f values.prod.yaml
+helm upgrade api oci://ghcr.io/qbolliet/charts/dashboard-template-api --version <chart version> -n dta -f values.prod.yaml
 
 # inspect history
 helm history api -n dta
@@ -308,7 +301,7 @@ secrets:
 #### With Helm alone
 
 ```bash
-helm upgrade --install api dta/dashboard-template-api -n dta \
+helm upgrade --install api oci://ghcr.io/qbolliet/charts/dashboard-template-api --version <chart version> -n dta \
   -f values.instance.yaml \
   -f projects/trade_analysis.yaml \
   -f projects/forecast.yaml
@@ -334,7 +327,7 @@ spec:
     server: https://kubernetes.default.svc
     namespace: dta
   sources:
-    - repoURL: https://raw.githubusercontent.com/qbolliet/dashboard-template-api/gh-pages-charts/
+    - repoURL: ghcr.io/qbolliet/charts
       chart: dashboard-template-api
       targetRevision: '<chart version>'
       helm:

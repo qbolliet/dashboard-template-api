@@ -10,47 +10,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pages: write
-      id-token: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Configure Git
-        run: |
-          git config user.name "${GITHUB_ACTOR}"
-          git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
-
-      - name: Setup Helm
-        uses: azure/setup-helm@v5
-        with:
-          version: v3.15.4
-
-      - name: Add chart dependencies repos
-        run: |
-          helm repo add bitnami https://charts.bitnami.com/bitnami
-
-      - name: Run chart-releaser
-        uses: helm/chart-releaser-action@v1.9.0
-        with:
-          charts_dir: helm
-          pages_branch: gh-pages-charts
-          mark_as_latest: true
-        env:
-          CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # OCI publication of the same chart, for consumers (Argo CD, `helm install oci://…`) that read
-  # an OCI registry rather than an HTTP Helm repository. Separate job from `release`: chart-releaser
-  # fails on an already published release, which would prevent replaying the OCI publication alone
-  # (`workflow_dispatch`) for a version whose archive already exists.
-  publish-oci:
+  # The chart is published as an OCI artifact only (no HTTP Helm repository): Argo CD and
+  # `helm install oci://…` read it from ghcr.io. `workflow_dispatch` replays the publication of the
+  # version in Chart.yaml; an already published version is never overwritten.
+  publish:
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -67,13 +67,9 @@ The API is published as a public OCI image and ships with a Helm chart for Kuber
 docker pull ghcr.io/qbolliet/dashboard-template-api:latest
 ```
 
-**Helm** (chart published on every release tag, as a Helm repository and as an OCI artifact):
+**Helm** (chart published on every release tag, as a public OCI artifact):
 
 ```bash
-helm repo add dta https://raw.githubusercontent.com/qbolliet/dashboard-template-api/gh-pages-charts/
-helm install api dta/dashboard-template-api -f values.prod.yaml
-
-# or, from the OCI registry
 helm install api oci://ghcr.io/qbolliet/charts/dashboard-template-api --version <chart version> -f values.prod.yaml
 ```
 
